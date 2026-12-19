@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VR Workstation</title>
+<meta name="claude:search" content="A phone-based VR workstation for cardboard-style headsets. Floating windows for a live clock and date, YouTube, Instagram, WhatsApp and a focus timer surround you and respond to head movement, like a simple Vision Pro style workspace.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#07090f;--win:#121826;--line:#2b3550;--txt:#e8edf7;--mut:#8b97b5;--acc:#6ea8ff;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:0;display:flex}
+.eye{flex:1;position:relative;overflow:hidden;perspective:700px;background:radial-gradient(circle at 50% 40%,#101a33,var(--bg) 70%)}
+.eye.r{display:none}
+body.vr .eye.r{display:block}
+body.vr,body.vr #stage{background:#000}
+body.vr #stage{justify-content:space-around;align-items:center}
+body.vr .eye{flex:none;width:min(46vw,86vh);height:min(46vw,86vh);border-radius:30px}
+#stat{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);font-size:12px;color:var(--mut);z-index:10;text-align:center;max-width:92vw}
+body.hide #stat{display:none}
+.rig{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.win{position:absolute;background:var(--win);border:2px solid var(--line);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;opacity:.78;transition:opacity .2s,border-color .2s,box-shadow .2s}
+.win.focus{opacity:1;border-color:var(--acc);box-shadow:0 0 40px rgba(110,168,255,.45)}
+.bar{padding:8px 14px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);flex:none}
+.body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px}
+.body iframe{width:100%;height:100%;border:0;background:#000}
+.big{font-size:64px;font-weight:600;letter-spacing:1px}
+.sub{font-size:20px;color:var(--mut);margin-top:6px}
+.app{font-size:34px;font-weight:700}
+.hint{font-size:15px;color:var(--mut);margin-top:10px}
+.ret{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid #000;pointer-events:none;z-index:3;opacity:.9}
+#tools{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;z-index:10;max-width:96vw}
+#tools button,#tools input{font:13px -apple-system,system-ui,sans-serif;padding:8px 11px;border-radius:12px;border:1px solid var(--line);background:#1a2238;color:var(--txt)}
+#tools input{width:150px}
+body.hide #tools{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="eye l"><div class="rig"></div><div class="ret"></div></div>
+  <div class="eye r"><div class="rig"></div><div class="ret"></div></div>
+</div>
+<div id="stat">Head tracking off</div>
+<div id="tools">
+  <button id="bSens">Enable head tracking</button>
+  <button id="bVR">VR split</button>
+  <button id="bCen">Recenter</button>
+  <button id="bInv">Flip up/down</button>
+  <input id="yt" placeholder="YouTube link or ID">
+  <button id="bGo">Load</button>
+</div>
+<script>
+const R=520, EYE=4;
+const WINS=[
+ {id:'timer',a:-84,w:340,h:240},
+ {id:'clock',a:-42,w:340,h:240},
+ {id:'yt',a:0,w:640,h:400},
+ {id:'ig',a:42,w:340,h:240,url:'https://www.instagram.com/',name:'Instagram',c:'#e1306c'},
+ {id:'wa',a:84,w:340,h:240,url:'whatsapp://',name:'WhatsApp',c:'#25d366'}
+];
+let videoId='jfKfPfyJRdk';
+let yaw=0,pitch=0,yaw0=0,flip=1,sens=false,focusId=null,drag=null,moved=false;
+const T={left:1500,run:false};
+
+function inner(w,right){
+  if(w.id==='clock')return `<div class="bar">Date &amp; time</div><div class="body"><div class="big ck-t">--:--</div><div class="sub ck-d"></div></div>`;
+  if(w.id==='timer')return `<div class="bar">Focus timer</div><div class="body"><div class="big tm">25:00</div><div class="hint">Look here, then tap to start or pause</div></div>`;
+  if(w.id==='yt'){
+    const q=right?'&autoplay=1&mute=1&controls=0':'';
+    return `<div class="bar">YouTube</div><iframe allow="autoplay; encrypted-media; picture-in-picture" src="https://www.youtube.com/embed/${videoId}?playsinline=1&rel=0${q}"></iframe>`;
+  }
+  return `<div class="bar">${w.name}</div><div class="body"><div class="app" style="color:${w.c}">${w.name}</div><div class="hint">Look here, then tap to open</div></div>`;
+}
+function build(){
+  document.querySelectorAll('.eye').forEach(eye=>{
+    const right=eye.classList.contains('r');
+    eye.querySelector('.rig').innerHTML=WINS.map(w=>
+      `<div class="win" data-id="${w.id}" style="width:${w.w}px;height:${w.h}px;left:${-w.w/2}px;top:${-w.h/2}px;transform:rotateY(${-w.a}deg) translateZ(${-R}px)">${inner(w,right)}</div>`
+    ).join('');
+  });
+  tick();
+}
+function tick(){
+  const n=new Date();
+  document.querySelectorAll('.ck-t').forEach(e=>e.textContent=n.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+  document.querySelectorAll('.ck-d').forEach(e=>e.textContent=n.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'}));
+  if(T.run&&T.left>0)T.left--;
+  const m=String(Math.floor(T.left/60)).padStart(2,'0'),s=String(T.left%60).padStart(2,'0');
+  document.querySelectorAll('.tm').forEach(e=>e.textContent=m+':'+s);
+}
+setInterval(tick,1000);
+
+function diff(a,b){return (((a-b)%360)+540)%360-180}
+function frame(){
+  document.querySelectorAll('.eye').forEach(eye=>{
+    const right=eye.classList.contains('r');
+    const e=document.body.classList.contains('vr')?(right?-EYE:EYE):0;
+    eye.querySelector('.rig').style.transform=`translateX(${e}px) scale(${document.body.classList.contains('vr')?0.85:1}) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
+  });
+  let f=null;
+  for(const w of WINS){
+    const half=w.w>500?20:13;
+    if(Math.abs(diff(yaw,w.a))<half&&Math.abs(pitch)<16)f=w.id;
+  }
+  if(f!==focusId){
+    focusId=f;
+    document.querySelectorAll('.win').forEach(e=>e.classList.toggle('focus',e.dataset.id===f));
+  }
+  requestAnimationFrame(frame);
+}
+
+const stat=document.getElementById('stat');
+let lastHead=0,gotData=false;
+// Direction the back of the phone points (compass heading + elevation), independent of portrait/landscape
+function readHead(e){
+  if(e.alpha==null||e.beta==null||e.gamma==null)return null;
+  const r=Math.PI/180,cA=Math.cos(e.alpha*r),sA=Math.sin(e.alpha*r),sB=Math.sin(e.beta*r),cB=Math.cos(e.beta*r),sG=Math.sin(e.gamma*r),cG=Math.cos(e.gamma*r);
+  const vx=-cA*sG-sA*sB*cG,vy=-sA*sG+cA*sB*cG,vz=-cG*cB;
+  return {h:Math.atan2(vx,vy)/r,p:Math.asin(Math.max(-1,Math.min(1,vz)))/r};
+}
+function orient(e){
+  const v=readHead(e);if(!v)return;
+  if(!gotData){gotData=true;yaw0=v.h;stat.textContent='Head tracking on'}
+  lastHead=v.h;
+  yaw+=diff(v.h-yaw0,yaw)*0.3;
+  pitch+=((v.p*flip)-pitch)*0.3;
+}
+document.getElementById('bSens').onclick=async()=>{
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted'){stat.textContent='Motion access denied. Allow Motion & Orientation Access for Safari, then reload.';return}
+    }
+  }catch(err){stat.textContent='Motion permission is blocked here. Open this page directly in Safari, not inside the Claude app.';return}
+  window.addEventListener('deviceorientation',orient);
+  sens=true;stat.textContent='Waiting for motion data…';
+  setTimeout(()=>{if(!gotData)stat.textContent='No motion data received. Open this page directly in Safari (not the in-app preview) and try again.'},1500);
+};
+document.getElementById('bCen').onclick=()=>{yaw0=lastHead;yaw=0;pitch=0};
+document.getElementById('bInv').onclick=()=>{flip*=-1};
+document.getElementById('bVR').onclick=()=>{
+  document.body.classList.toggle('vr');
+  if(document.body.classList.contains('vr'))document.body.classList.add('hide');
+};
+document.getElementById('bGo').onclick=()=>{
+  const v=document.getElementById('yt').value.trim();
+  const m=v.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/)||v.match(/^([\w-]{11})$/);
+  if(m){videoId=m[1];build()}else alert('Paste a YouTube link or an 11-character video ID.');
+};
+
+// Touch: drag to look around when head tracking is off; tap opens the focused window; long-press toggles the toolbar
+let pressT=null;
+addEventListener('pointerdown',e=>{
+  if(e.target.closest('#tools'))return;
+  drag={x:e.clientX,y:e.clientY};moved=false;
+  pressT=setTimeout(()=>{document.body.classList.toggle('hide');pressT=null;moved=true},700);
+});
+addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.abs(dx)+Math.abs(dy)>6){moved=true;clearTimeout(pressT)}
+  if(!sens){yaw-=dx*0.15;pitch=Math.max(-40,Math.min(40,pitch+dy*0.1));drag={x:e.clientX,y:e.clientY}}
+});
+addEventListener('pointerup',()=>{
+  clearTimeout(pressT);
+  if(drag&&!moved&&focusId){
+    const w=WINS.find(x=>x.id===focusId);
+    if(w.url)location.href=w.url;
+    if(w.id==='timer'){if(T.left===0)T.left=1500;T.run=!T.run}
+  }
+  drag=null;
+});
+build();frame();
+</script>
+</body>
+</html>
