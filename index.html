@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>VR Workstation</title>
-<meta name="claude:search" content="A phone-based VR workstation for cardboard-style headsets. Floating windows for a live clock and date, YouTube, Instagram, WhatsApp and a focus timer surround you and respond to head movement, like a simple Vision Pro style workspace.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#07090f;--win:#121826;--line:#2b3550;--txt:#e8edf7;--mut:#8b97b5;--acc:#6ea8ff;color-scheme:dark}
 *{box-sizing:border-box}
@@ -16,41 +16,49 @@ body.vr .eye.r{display:block}
 body.vr,body.vr #stage{background:#000}
 body.vr #stage{justify-content:space-around;align-items:center}
 body.vr .eye{flex:none;width:min(46vw,86vh);height:min(46vw,86vh);border-radius:30px}
-#stat{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);font-size:12px;color:var(--mut);z-index:10;text-align:center;max-width:92vw}
-body.hide #stat{display:none}
+.pt{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;pointer-events:none}
+body.pass .pt{opacity:1}
 .rig{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
-.win{position:absolute;background:var(--win);border:2px solid var(--line);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;opacity:.78;transition:opacity .2s,border-color .2s,box-shadow .2s}
+.win{position:absolute;background:var(--win);border:2px solid var(--line);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;opacity:.82;transition:opacity .2s,border-color .2s,box-shadow .2s}
 .win.focus{opacity:1;border-color:var(--acc);box-shadow:0 0 40px rgba(110,168,255,.45)}
 .bar{padding:8px 14px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);flex:none}
 .body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px}
-.body iframe{width:100%;height:100%;border:0;background:#000}
+.ytw{flex:1;position:relative;background:#000}
+.ytw iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .big{font-size:64px;font-weight:600;letter-spacing:1px}
 .sub{font-size:20px;color:var(--mut);margin-top:6px}
 .app{font-size:34px;font-weight:700}
 .hint{font-size:15px;color:var(--mut);margin-top:10px}
 .ret{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;border:2px solid #000;pointer-events:none;z-index:3;opacity:.9}
+.hd{position:absolute;width:30px;height:30px;margin:-15px;border-radius:50%;border:3px solid #fff;background:rgba(255,255,255,.15);pointer-events:none;z-index:4;display:none}
+.hd.pin{background:var(--acc);border-color:var(--acc)}
 #tools{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;z-index:10;max-width:96vw}
 #tools button,#tools input{font:13px -apple-system,system-ui,sans-serif;padding:8px 11px;border-radius:12px;border:1px solid var(--line);background:#1a2238;color:var(--txt)}
-#tools input{width:150px}
-body.hide #tools{display:none}
+#tools input{width:140px}
+#stat{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);font-size:12px;color:var(--mut);z-index:10;text-align:center;max-width:92vw}
+body.hide #tools,body.hide #stat{display:none}
 </style>
 </head>
 <body>
 <div id="stage">
-  <div class="eye l"><div class="rig"></div><div class="ret"></div></div>
-  <div class="eye r"><div class="rig"></div><div class="ret"></div></div>
+  <div class="eye l"><video class="pt" playsinline muted autoplay></video><div class="rig"></div><div class="hd"></div><div class="hd"></div><div class="ret"></div></div>
+  <div class="eye r"><video class="pt" playsinline muted autoplay></video><div class="rig"></div><div class="hd"></div><div class="hd"></div><div class="ret"></div></div>
 </div>
 <div id="stat">Head tracking off</div>
 <div id="tools">
-  <button id="bSens">Enable head tracking</button>
+  <button id="bSens">Head tracking</button>
   <button id="bVR">VR split</button>
   <button id="bCen">Recenter</button>
   <button id="bInv">Flip up/down</button>
+  <button id="bPlay">Play / pause</button>
+  <button id="bCam">Camera + hands</button>
+  <button id="bPass">See-through</button>
+  <button id="bReset">Reset layout</button>
   <input id="yt" placeholder="YouTube link or ID">
   <button id="bGo">Load</button>
 </div>
 <script>
-const R=520, EYE=4;
+const R=520,EYE=4,LS='vrws2';
 const WINS=[
  {id:'timer',a:-84,w:340,h:240},
  {id:'clock',a:-42,w:340,h:240},
@@ -58,65 +66,62 @@ const WINS=[
  {id:'ig',a:42,w:340,h:240,url:'https://www.instagram.com/',name:'Instagram',c:'#e1306c'},
  {id:'wa',a:84,w:340,h:240,url:'whatsapp://',name:'WhatsApp',c:'#25d366'}
 ];
-let videoId='jfKfPfyJRdk';
-let yaw=0,pitch=0,yaw0=0,flip=1,sens=false,focusId=null,drag=null,moved=false;
-const T={left:1500,run:false};
+const DEF=WINS.map(w=>w.a);
+WINS.forEach(w=>{w.y=0;w.s=1});
+try{const s=JSON.parse(localStorage.getItem(LS));if(s)WINS.forEach(w=>{const o=s[w.id];if(o){w.a=o.a;w.y=o.y;w.s=o.s}})}catch(e){}
+function save(){try{localStorage.setItem(LS,JSON.stringify(Object.fromEntries(WINS.map(w=>[w.id,{a:w.a,y:w.y,s:w.s}]))))}catch(e){}}
 
-function inner(w,right){
+const $=id=>document.getElementById(id), stat=$('stat'), EY=[...document.querySelectorAll('.eye')];
+let videoId='jfKfPfyJRdk',yaw=0,pitch=0,yaw0=0,flip=1,gotData=false,lastHead=0,focusId=null,drag=null,moved=false,pressT=null;
+const T={left:1500,run:false};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const diff=(a,b)=>(((a-b)%360)+540)%360-180;
+
+function inner(w){
   if(w.id==='clock')return `<div class="bar">Date &amp; time</div><div class="body"><div class="big ck-t">--:--</div><div class="sub ck-d"></div></div>`;
-  if(w.id==='timer')return `<div class="bar">Focus timer</div><div class="body"><div class="big tm">25:00</div><div class="hint">Look here, then tap to start or pause</div></div>`;
-  if(w.id==='yt'){
-    const q=right?'&autoplay=1&mute=1&controls=0':'';
-    return `<div class="bar">YouTube</div><iframe allow="autoplay; encrypted-media; picture-in-picture" src="https://www.youtube.com/embed/${videoId}?playsinline=1&rel=0${q}"></iframe>`;
-  }
-  return `<div class="bar">${w.name}</div><div class="body"><div class="app" style="color:${w.c}">${w.name}</div><div class="hint">Look here, then tap to open</div></div>`;
+  if(w.id==='timer')return `<div class="bar">Focus timer</div><div class="body"><div class="big tm">25:00</div><div class="hint">Pinch-tap or tap to start / pause</div></div>`;
+  if(w.id==='yt')return `<div class="bar">YouTube</div><div class="ytw"><div class="ytp"></div></div>`;
+  return `<div class="bar">${w.name}</div><div class="body"><div class="app" style="color:${w.c}">${w.name}</div><div class="hint">Pinch-tap or tap to open</div></div>`;
 }
-function build(){
-  document.querySelectorAll('.eye').forEach(eye=>{
-    const right=eye.classList.contains('r');
-    eye.querySelector('.rig').innerHTML=WINS.map(w=>
-      `<div class="win" data-id="${w.id}" style="width:${w.w}px;height:${w.h}px;left:${-w.w/2}px;top:${-w.h/2}px;transform:rotateY(${-w.a}deg) translateZ(${-R}px)">${inner(w,right)}</div>`
-    ).join('');
-  });
-  tick();
-}
+EY.forEach(eye=>{
+  eye.querySelector('.rig').innerHTML=WINS.map(w=>`<div class="win" data-id="${w.id}" style="width:${w.w}px;height:${w.h}px;left:${-w.w/2}px;top:${-w.h/2}px">${inner(w)}</div>`).join('');
+});
 function tick(){
   const n=new Date();
   document.querySelectorAll('.ck-t').forEach(e=>e.textContent=n.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
   document.querySelectorAll('.ck-d').forEach(e=>e.textContent=n.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'}));
   if(T.run&&T.left>0)T.left--;
-  const m=String(Math.floor(T.left/60)).padStart(2,'0'),s=String(T.left%60).padStart(2,'0');
-  document.querySelectorAll('.tm').forEach(e=>e.textContent=m+':'+s);
+  const t=String(Math.floor(T.left/60)).padStart(2,'0')+':'+String(T.left%60).padStart(2,'0');
+  document.querySelectorAll('.tm').forEach(e=>e.textContent=t);
 }
-setInterval(tick,1000);
+setInterval(tick,1000);tick();
 
-function diff(a,b){return (((a-b)%360)+540)%360-180}
-function frame(){
-  document.querySelectorAll('.eye').forEach(eye=>{
-    const right=eye.classList.contains('r');
-    const e=document.body.classList.contains('vr')?(right?-EYE:EYE):0;
-    eye.querySelector('.rig').style.transform=`translateX(${e}px) scale(${document.body.classList.contains('vr')?0.85:1}) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
-  });
-  let f=null;
-  for(const w of WINS){
-    const half=w.w>500?20:13;
-    if(Math.abs(diff(yaw,w.a))<half&&Math.abs(pitch)<16)f=w.id;
-  }
-  if(f!==focusId){
-    focusId=f;
-    document.querySelectorAll('.win').forEach(e=>e.classList.toggle('focus',e.dataset.id===f));
-  }
-  requestAnimationFrame(frame);
+// ---------- YouTube: two players, right eye follows left ----------
+let P0,P1;
+window.onYouTubeIframeAPIReady=()=>{
+  const mk=(sel,mute)=>new YT.Player(document.querySelector(sel),{videoId,playerVars:{playsinline:1,rel:0,controls:0,disablekb:1,modestbranding:1},events:{onReady:e=>{if(mute)e.target.mute()}}});
+  P0=mk('.eye.l .ytp',false);P1=mk('.eye.r .ytp',true);
+};
+function toggleYT(){
+  try{
+    if(P0.getPlayerState()===1){P0.pauseVideo();P1.pauseVideo()}
+    else{P0.playVideo();P1.playVideo()}
+  }catch(e){}
 }
+setInterval(()=>{try{
+  const s0=P0.getPlayerState(),s1=P1.getPlayerState();
+  if(s0===1&&s1!==1)P1.playVideo();
+  if(s0===2&&s1===1)P1.pauseVideo();
+  if(s0===1&&P0.getDuration()>0){const t=P0.getCurrentTime();if(Math.abs(t-P1.getCurrentTime())>.35)P1.seekTo(t,true)}
+}catch(e){}},1000);
+{const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}
 
-const stat=document.getElementById('stat');
-let lastHead=0,gotData=false;
-// Direction the back of the phone points (compass heading + elevation), independent of portrait/landscape
+// ---------- Head tracking ----------
 function readHead(e){
   if(e.alpha==null||e.beta==null||e.gamma==null)return null;
   const r=Math.PI/180,cA=Math.cos(e.alpha*r),sA=Math.sin(e.alpha*r),sB=Math.sin(e.beta*r),cB=Math.cos(e.beta*r),sG=Math.sin(e.gamma*r),cG=Math.cos(e.gamma*r);
   const vx=-cA*sG-sA*sB*cG,vy=-sA*sG+cA*sB*cG,vz=-cG*cB;
-  return {h:Math.atan2(vx,vy)/r,p:Math.asin(Math.max(-1,Math.min(1,vz)))/r};
+  return {h:Math.atan2(vx,vy)/r,p:Math.asin(clamp(vz,-1,1))/r};
 }
 function orient(e){
   const v=readHead(e);if(!v)return;
@@ -125,31 +130,130 @@ function orient(e){
   yaw+=diff(v.h-yaw0,yaw)*0.3;
   pitch+=((v.p*flip)-pitch)*0.3;
 }
-document.getElementById('bSens').onclick=async()=>{
+$('bSens').onclick=async()=>{
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
   try{
     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
       const r=await DeviceOrientationEvent.requestPermission();
-      if(r!=='granted'){stat.textContent='Motion access denied. Allow Motion & Orientation Access for Safari, then reload.';return}
+      if(r!=='granted'){stat.textContent='Motion access denied. Allow Motion & Orientation for Safari, then reload.';return}
     }
-  }catch(err){stat.textContent='Motion permission is blocked here. Open this page directly in Safari, not inside the Claude app.';return}
-  window.addEventListener('deviceorientation',orient);
-  sens=true;stat.textContent='Waiting for motion data…';
-  setTimeout(()=>{if(!gotData)stat.textContent='No motion data received. Open this page directly in Safari (not the in-app preview) and try again.'},1500);
+  }catch(err){stat.textContent='Motion permission blocked. Open this page directly in Safari.';return}
+  addEventListener('deviceorientation',orient);
+  stat.textContent='Waiting for motion data…';
+  setTimeout(()=>{if(!gotData)stat.textContent='No motion data received. Open the page directly in Safari and try again.'},1500);
 };
-document.getElementById('bCen').onclick=()=>{yaw0=lastHead;yaw=0;pitch=0};
-document.getElementById('bInv').onclick=()=>{flip*=-1};
-document.getElementById('bVR').onclick=()=>{
-  document.body.classList.toggle('vr');
-  if(document.body.classList.contains('vr'))document.body.classList.add('hide');
-};
-document.getElementById('bGo').onclick=()=>{
-  const v=document.getElementById('yt').value.trim();
+$('bCen').onclick=()=>{yaw0=lastHead;yaw=0;pitch=0};
+$('bInv').onclick=()=>{flip*=-1};
+$('bVR').onclick=()=>{document.body.classList.toggle('vr');if(document.body.classList.contains('vr'))document.body.classList.add('hide')};
+$('bPlay').onclick=toggleYT;
+$('bPass').onclick=()=>document.body.classList.toggle('pass');
+$('bReset').onclick=()=>{WINS.forEach((w,i)=>{w.a=DEF[i];w.y=0;w.s=1});save()};
+$('bGo').onclick=()=>{
+  const v=$('yt').value.trim();
   const m=v.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([\w-]{11})/)||v.match(/^([\w-]{11})$/);
-  if(m){videoId=m[1];build()}else alert('Paste a YouTube link or an 11-character video ID.');
+  if(!m){alert('Paste a YouTube link or an 11-character video ID.');return}
+  videoId=m[1];try{P0.loadVideoById(videoId);P1.loadVideoById(videoId)}catch(e){}
 };
 
-// Touch: drag to look around when head tracking is off; tap opens the focused window; long-press toggles the toolbar
-let pressT=null;
+// ---------- Camera passthrough + hand tracking ----------
+const VID=document.querySelectorAll('.pt');
+let HL=null,lastT=-1;
+const hs=[{},{}];let rs=null;
+const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+$('bCam').onclick=async()=>{
+  stat.textContent='Starting camera…';
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    VID.forEach(v=>{v.srcObject=s;v.play().catch(()=>{})});
+    document.body.classList.add('pass');
+  }catch(e){stat.textContent='Camera blocked. Allow camera access for this site in Safari.';return}
+  stat.textContent='Loading hand tracking…';
+  try{
+    const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const m=await import(V+'/vision_bundle.mjs');
+    const fs=await m.FilesetResolver.forVisionTasks(V+'/wasm');
+    const mk=d=>m.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',numHands:2});
+    try{HL=await mk('GPU')}catch(e){HL=await mk('CPU')}
+    stat.textContent='Hands on. Pinch a window to move it. Pinch with both hands to resize.';
+  }catch(e){stat.textContent='Hand tracking failed to load (needs internet).'}
+};
+function winAt(cx,cy){
+  const r=EY[0].getBoundingClientRect();
+  const el=document.elementFromPoint(r.left+cx*r.width,r.top+cy*r.height);
+  const w=el&&el.closest&&el.closest('.win');
+  return w?WINS.find(x=>x.id===w.dataset.id):null;
+}
+function detect(){
+  const v=VID[0];
+  if(!HL||v.readyState<2||v.currentTime===lastT)return;
+  lastT=v.currentTime;
+  const L=HL.detectForVideo(v,performance.now()).landmarks;
+  const r=EY[0].getBoundingClientRect(),vw=v.videoWidth,vh=v.videoHeight;
+  const k=Math.max(r.width/vw,r.height/vh);
+  const vr=document.body.classList.contains('vr'),sc=vr?.85:1;
+  const KA=r.width*0.192/sc,KY=r.height/(0.574*sc);
+  for(let i=0;i<2;i++){
+    const h=L[i],st=hs[i];
+    st.on=!!h;
+    if(!h){st.pin=false;continue}
+    const a=h[4],b=h[8],size=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
+    const d=Math.hypot(a.x-b.x,a.y-b.y)/size;
+    st.pin=st.pin?d<.42:d<.28;
+    st.cx=clamp(((a.x+b.x)/2-.5)*vw*k/r.width+.5,0,1);
+    st.cy=clamp(((a.y+b.y)/2-.5)*vh*k/r.height+.5,0,1);
+  }
+  EY.forEach(eye=>eye.querySelectorAll('.hd').forEach((el,i)=>{
+    const s=hs[i];el.style.display=s.on?'block':'none';
+    if(s.on){el.style.left=s.cx*100+'%';el.style.top=s.cy*100+'%'}
+    el.classList.toggle('pin',!!(s.on&&s.pin));
+  }));
+  const P=hs.filter(s=>s.on&&s.pin);
+  if(P.length===2){
+    const d=Math.hypot(P[0].cx-P[1].cx,P[0].cy-P[1].cy);
+    if(!rs){const w=winAt((P[0].cx+P[1].cx)/2,(P[0].cy+P[1].cy)/2);rs={w,d0:d||.01,s0:w?w.s:1}}
+    if(rs.w)rs.w.s=clamp(rs.s0*d/rs.d0,.4,2.6);
+    hs.forEach(s=>s.g=null);
+  }else{
+    if(rs){save();rs=null}
+    hs.forEach(s=>{
+      if(s.on&&s.pin){
+        if(!s.g){const w=winAt(s.cx,s.cy);s.g=w?{w,x0:s.cx,y0:s.cy,a0:w.a,y00:w.y,t:performance.now(),m:0}:{}}
+        else if(s.g.w){const g=s.g;g.m=Math.max(g.m,Math.hypot(s.cx-g.x0,s.cy-g.y0));g.w.a=g.a0+(s.cx-g.x0)*KA;g.w.y=g.y00+(s.cy-g.y0)*KY}
+      }else if(s.g){
+        const g=s.g;
+        if(g.w){
+          if(g.m<.03&&performance.now()-g.t<700)act(g.w);
+          save();
+        }
+        s.g=null;
+      }
+    });
+  }
+}
+function act(w){
+  if(w.id==='yt')toggleYT();
+  else if(w.id==='timer'){if(T.left===0)T.left=1500;T.run=!T.run}
+  else if(w.url)location.href=w.url;
+}
+
+// ---------- Render loop ----------
+function frame(){
+  const vr=document.body.classList.contains('vr');
+  EY.forEach(eye=>{
+    const right=eye.classList.contains('r'),e=vr?(right?-EYE:EYE):0;
+    eye.querySelector('.rig').style.transform=`translateX(${e}px) scale(${vr?.85:1}) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
+    eye.querySelectorAll('.win').forEach(el=>{
+      const w=WINS.find(x=>x.id===el.dataset.id);
+      el.style.transform=`rotateY(${-w.a}deg) translateY(${w.y}px) translateZ(${-R}px) scale(${w.s})`;
+    });
+  });
+  try{detect()}catch(e){}
+  const fw=winAt(.5,.5),f=fw?fw.id:null;
+  if(f!==focusId){focusId=f;document.querySelectorAll('.win').forEach(e=>e.classList.toggle('focus',e.dataset.id===f))}
+  requestAnimationFrame(frame);
+}
+
+// ---------- Touch: drag to look (no gyro), tap acts on focused window, long-press toggles toolbar ----------
 addEventListener('pointerdown',e=>{
   if(e.target.closest('#tools'))return;
   drag={x:e.clientX,y:e.clientY};moved=false;
@@ -159,18 +263,14 @@ addEventListener('pointermove',e=>{
   if(!drag)return;
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(Math.abs(dx)+Math.abs(dy)>6){moved=true;clearTimeout(pressT)}
-  if(!sens){yaw-=dx*0.15;pitch=Math.max(-40,Math.min(40,pitch+dy*0.1));drag={x:e.clientX,y:e.clientY}}
+  if(!gotData){yaw-=dx*0.15;pitch=clamp(pitch+dy*0.1,-40,40);drag={x:e.clientX,y:e.clientY}}
 });
 addEventListener('pointerup',()=>{
   clearTimeout(pressT);
-  if(drag&&!moved&&focusId){
-    const w=WINS.find(x=>x.id===focusId);
-    if(w.url)location.href=w.url;
-    if(w.id==='timer'){if(T.left===0)T.left=1500;T.run=!T.run}
-  }
+  if(drag&&!moved&&focusId)act(WINS.find(x=>x.id===focusId));
   drag=null;
 });
-build();frame();
+frame();
 </script>
 </body>
 </html>
